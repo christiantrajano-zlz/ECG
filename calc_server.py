@@ -3,8 +3,9 @@
 
 Expõe como ferramentas as três contas do protocolo ECG MI / MR: GRACE clássico por
 tabela, Sgarbossa (clássico e modificado) e QTc. Quem calcula são os mesmos scripts da
-skill, copiados sem alteração para a pasta calc/. Ao ser carregado, este módulo confere
-o SHA-256 de cada cópia com SCRIPTS.sha256 e para se algum diferir.
+skill, copiados sem alteração. Eles podem ficar ao lado deste arquivo ou na pasta calc/.
+Ao ser carregado, este módulo confere o SHA-256 de cada cópia com os valores esperados,
+escritos abaixo, e para se algum diferir.
 
 O servidor não guarda nada: não tem banco de dados, não escreve arquivos e não registra
 o conteúdo das chamadas. Recebe números e devolve números.
@@ -24,30 +25,40 @@ import sys
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
-CALC = HERE / 'calc'
 SERVER_VERSION = 'v0.8-rc5'
 SERVER_NAME = 'ecg-mi-mr-calc'
 
+# SHA-256 dos scripts da skill v0.8-rc5 (linhas scripts/... do MANIFEST.txt da skill).
+# Ficam aqui, e não em arquivo à parte, para que a conferência não dependa de a
+# hospedagem incluir arquivos que não são Python.
+EXPECTED_SHA256 = {
+    'grace_classic.py': '9c3c60fca0f16aaceddec615832ae3169f1516e05d4f74e0eeb218cd2c05cd0e',
+    'qtc.py': '0bc3975f11ccb71c7bcea43c1ad06452bd54ffedc2e5374806cef2b8f318f554',
+    'sgarbossa.py': '94576147ea9ae4e6805c2de6f35f5a613e3dea6e834a230c4b504102494f4e3b',
+}
 
-def check_integrity() -> dict[str, str]:
-    """Confere as cópias dos scripts com SCRIPTS.sha256. Para o processo se houver diferença."""
-    expected = {}
-    for line in (HERE / 'SCRIPTS.sha256').read_text(encoding='utf-8').splitlines():
-        line = line.strip()
-        if line and not line.startswith('#'):
-            digest, name = line.split()
-            expected[name] = digest
-    if sorted(expected) != ['grace_classic.py', 'qtc.py', 'sgarbossa.py']:
-        raise SystemExit('SCRIPTS.sha256 deve listar grace_classic.py, qtc.py e sgarbossa.py.')
-    for name, digest in expected.items():
-        actual = hashlib.sha256((CALC / name).read_bytes()).hexdigest()
+
+def find_calc_dir() -> pathlib.Path:
+    """Pasta em que estão os três scripts: calc/ ou a própria pasta deste arquivo."""
+    for folder in (HERE / 'calc', HERE):
+        if all((folder / name).is_file() for name in EXPECTED_SHA256):
+            return folder
+    raise SystemExit('Scripts de cálculo não encontrados: grace_classic.py, qtc.py e '
+                     'sgarbossa.py devem estar ao lado de calc_server.py ou na pasta calc/.')
+
+
+def check_integrity(folder: pathlib.Path) -> dict[str, str]:
+    """Confere cada script com o SHA-256 esperado. Para o processo se houver diferença."""
+    for name, digest in EXPECTED_SHA256.items():
+        actual = hashlib.sha256((folder / name).read_bytes()).hexdigest()
         if actual != digest:
-            raise SystemExit('Integridade: calc/' + name + ' difere de SCRIPTS.sha256. '
+            raise SystemExit('Integridade: ' + name + ' difere do SHA-256 esperado. '
                              'Servidor não iniciado.')
-    return expected
+    return dict(EXPECTED_SHA256)
 
 
-HASHES = check_integrity()
+CALC = find_calc_dir()
+HASHES = check_integrity(CALC)
 sys.path.insert(0, str(CALC))
 import grace_classic  # noqa: E402
 import qtc  # noqa: E402
