@@ -1,0 +1,13 @@
+# Exemplo de dependência a acrescentar em skills/ecg-mi-mr/agents/openai.yaml
+# quando o servidor de cálculo estiver hospedado.
+#
+# Campos conforme a página "Build skills" da documentação de plugins da OpenAI,
+# consultada em 08/12/2026 por resumo, não pelo texto integral. Conferir o formato
+# na documentação no dia da instalação: https://developers.openai.com/plugins/build/skills
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "ecg-mi-mr-calc"
+      description: "Contas do protocolo ECG MI / MR: GRACE clássico, Sgarbossa e QTc"
+      transport: "streamable_http"
+      url: "https://SEU-ENDERECO/mcp"
