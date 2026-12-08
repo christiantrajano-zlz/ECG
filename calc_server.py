@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Servidor de cálculo ECG MI / MR (MCP).
 
-Expõe como ferramentas as três contas do protocolo ECG MI / MR: GRACE clássico por
-tabela, Sgarbossa (clássico e modificado) e QTc. Quem calcula são os mesmos scripts da
-skill, copiados sem alteração. Eles podem ficar ao lado deste arquivo ou na pasta calc/.
+Expõe como ferramentas as quatro contas do protocolo ECG MI / MR: GRACE clássico por
+tabela, classe de Killip, Sgarbossa (clássico e modificado) e QTc. Quem calcula são os
+mesmos scripts da skill, copiados sem alteração. Eles podem ficar ao lado deste arquivo ou na pasta calc/.
 Ao ser carregado, este módulo confere o SHA-256 de cada cópia com os valores esperados,
 escritos abaixo, e para se algum diferir.
 
@@ -25,26 +25,27 @@ import sys
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
-SERVER_VERSION = 'v0.8-rc5'
+SERVER_VERSION = 'v0.8-rc6'
 SERVER_NAME = 'ecg-mi-mr-calc'
 
-# SHA-256 dos scripts da skill v0.8-rc5 (linhas scripts/... do MANIFEST.txt da skill).
+# SHA-256 dos scripts da skill v0.8-rc6 (linhas scripts/... do MANIFEST.txt da skill).
 # Ficam aqui, e não em arquivo à parte, para que a conferência não dependa de a
 # hospedagem incluir arquivos que não são Python.
 EXPECTED_SHA256 = {
-    'grace_classic.py': '9c3c60fca0f16aaceddec615832ae3169f1516e05d4f74e0eeb218cd2c05cd0e',
-    'qtc.py': '0bc3975f11ccb71c7bcea43c1ad06452bd54ffedc2e5374806cef2b8f318f554',
-    'sgarbossa.py': '94576147ea9ae4e6805c2de6f35f5a613e3dea6e834a230c4b504102494f4e3b',
+    'grace_classic.py': 'd78fef29325c17500ee4193a664743f62980e96f40f45fe1e9653b5d6c920bc0',
+    'killip.py': '690980940a9f7b733aaba0801eb409197189f6341eb2c5eecdd8770e1650a85e',
+    'qtc.py': 'baef605a443f52389e93d42c55fc715d173c640bb8f696e9da5057e19ff53337',
+    'sgarbossa.py': '66e1e1ad295215db2e112b774bda784dea9cc264287218b8491479038ec41cdc',
 }
 
 
 def find_calc_dir() -> pathlib.Path:
-    """Pasta em que estão os três scripts: calc/ ou a própria pasta deste arquivo."""
+    """Pasta em que estão os quatro scripts: calc/ ou a própria pasta deste arquivo."""
     for folder in (HERE / 'calc', HERE):
         if all((folder / name).is_file() for name in EXPECTED_SHA256):
             return folder
-    raise SystemExit('Scripts de cálculo não encontrados: grace_classic.py, qtc.py e '
-                     'sgarbossa.py devem estar ao lado de calc_server.py ou na pasta calc/.')
+    raise SystemExit('Scripts de cálculo não encontrados: grace_classic.py, killip.py, qtc.py '
+                     'e sgarbossa.py devem estar ao lado de calc_server.py ou na pasta calc/.')
 
 
 def check_integrity(folder: pathlib.Path) -> dict[str, str]:
@@ -61,10 +62,11 @@ CALC = find_calc_dir()
 HASHES = check_integrity(CALC)
 sys.path.insert(0, str(CALC))
 import grace_classic  # noqa: E402
+import killip  # noqa: E402
 import qtc  # noqa: E402
 import sgarbossa  # noqa: E402
 
-for _module in (grace_classic, qtc, sgarbossa):
+for _module in (grace_classic, killip, qtc, sgarbossa):
     if _module.SCRIPT_VERSION != SERVER_VERSION:
         raise SystemExit('Versão do script ' + _module.__name__ + ' (' + _module.SCRIPT_VERSION
                          + ') difere da versão do servidor (' + SERVER_VERSION + ').')
@@ -74,8 +76,12 @@ from mcp.server.transport_security import TransportSecuritySettings  # noqa: E40
 from mcp.types import CallToolResult, TextContent, ToolAnnotations  # noqa: E402
 from starlette.responses import JSONResponse  # noqa: E402
 
+# Só a origem. A instrução de colar o relato sem alteração fica na descrição das ferramentas
+# (até a revisão 3 da v0.8-rc5 vinha nesta linha, misturada ao resultado).
 ORIGIN_LINE = ('Origem: calculado pela ferramenta de cálculo (servidor ' + SERVER_NAME + ' '
-               + SERVER_VERSION + '). Colar o relato acima sem alteração.')
+               + SERVER_VERSION + ').')
+PASTE = (' Colar o relato devolvido sem alteração, em bloco de código, como primeira coisa '
+         'do resultado.')
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
 NO_HEADER_CHECK = TransportSecuritySettings(enable_dns_rebinding_protection=False,
@@ -99,18 +105,21 @@ def answer(run, dados: Any) -> CallToolResult:
 
 
 def build_server() -> MCPServer:
-    """Monta um servidor MCP novo, com as quatro ferramentas."""
+    """Monta um servidor MCP novo, com as cinco ferramentas."""
     server = MCPServer(
         SERVER_NAME,
         title='ECG MI / MR - contas',
-        description='GRACE clássico por tabela, Sgarbossa clássico e modificado e QTc, '
-                    'calculados pelos scripts do protocolo ECG MI / MR.',
+        description='GRACE clássico por tabela, classe de Killip, Sgarbossa clássico e '
+                    'modificado e QTc, pelos scripts do protocolo ECG MI / MR.',
         instructions=(
-            'Ferramentas de cálculo do protocolo ECG MI / MR. Elas conferem a conta, não a '
-            'medida, e não leem ECG. Passar somente valores informados pelo médico, '
-            'impressos pelo aparelho ou lidos na imagem; dado ausente é omitido ou vai como '
-            'null, nunca presumido. Colar o relato devolvido sem alteração. Se a resposta '
-            'for ENTRADA INVÁLIDA, relatar o erro e não estimar o resultado.'),
+            'Ferramentas de cálculo do protocolo ECG MI / MR. Elas conferem a conta e a '
+            'regra, não a medida nem o exame, e não leem ECG. Passar somente valores '
+            'informados pelo médico, impressos pelo aparelho ou lidos na imagem; dado '
+            'ausente é omitido ou vai como null, nunca presumido. Colar o relato devolvido '
+            'sem alteração, em bloco de código, como primeira coisa do resultado. Fora do '
+            'bloco, repetir os números como estão no relato; não criar gráfico, régua ou '
+            'cartão com número, limite ou faixa que o relato não traz. Se a resposta for '
+            'ENTRADA INVÁLIDA, relatar o erro e não estimar o resultado.'),
         version=SERVER_VERSION,
         log_level='WARNING',
     )
@@ -122,10 +131,29 @@ def build_server() -> MCPServer:
             'devolve percentual de mortalidade. Campos de "dados": age_years, '
             'heart_rate_bpm, sbp_mmhg, creatinine_mg_dl (números); killip ("I" a "IV" ou 1 '
             'a 4); cardiac_arrest_at_presentation, st_deviation, '
-            'cardiac_biomarkers_elevated (true ou false). Campo desconhecido: omitir ou '
-            'null, nunca zero nem false.'))
+            'cardiac_biomarkers_elevated (true ou false). Opcional: killip_source '
+            '("physician" = classe informada pelo médico; "program" = classe devolvida pela '
+            'ferramenta killip). Campo desconhecido: omitir ou null, nunca zero nem false.'
+            + PASTE))
     def grace_tool(dados: dict[str, Any]) -> CallToolResult:
         return answer(grace_classic.run, dados)
+
+    @server.tool(
+        name='killip', title='Classe de Killip pelos achados informados', annotations=READ_ONLY,
+        description=(
+            'Classe de Killip pela regra do protocolo ECG MI / MR, a partir de achados do '
+            'exame informados pelo médico. Não examina o paciente e nunca presume classe I. '
+            'Campos de "dados", todos opcionais; omitir ou null = não avaliado: sbp_mmhg '
+            '(PAS, número); hypoperfusion (true, false); hypoperfusion_signs (lista com '
+            '"cold_clammy_skin", "cyanosis", "altered_mental_status", "oliguria"; só com '
+            'hypoperfusion true); shock_on_vasopressor (true só quando o médico declarar '
+            'choque cardiogênico em uso de vasopressor); acute_pulmonary_edema (true, '
+            'false); rales ("none", "up_to_half", "above_half"); s3_gallop (true, false); '
+            'jugular_distension (true, false). Com dados insuficientes, o relato vem '
+            'INCOMPLETO e traz o bloco "Perguntar ao médico": enviar essa lista em uma só '
+            'mensagem, sem reescrever, e não passar classe ao GRACE.' + PASTE))
+    def killip_tool(dados: dict[str, Any]) -> CallToolResult:
+        return answer(killip.run, dados)
 
     @server.tool(
         name='sgarbossa', title='Sgarbossa clássico e modificado', annotations=READ_ONLY,
@@ -138,7 +166,7 @@ def build_server() -> MCPServer:
             's_mm em milímetros ou st_mv e s_mv em milivolts (uma unidade por medida), e, '
             'opcional, measurement_reliable (false = não usar a derivação; omitir quando '
             'ninguém informou); context opcional: potassium_meq_l, heart_rate_bpm, '
-            'dbp_mmhg, pulmonary_edema_ventilatory_support.'))
+            'dbp_mmhg, pulmonary_edema_ventilatory_support.' + PASTE))
     def sgarbossa_tool(dados: dict[str, Any]) -> CallToolResult:
         return answer(sgarbossa.run, dados)
 
@@ -150,13 +178,14 @@ def build_server() -> MCPServer:
             'limite de referência de adultos, informar também qrs_ms, sex ("male" ou '
             '"female") e qt_source ("device" = aparelho, "manual" = médico, "model_image" = '
             'lido pelo modelo na imagem). Sem esses campos, o relato diz que não há '
-            'classificação e por quê; não classificar por conta própria.'))
+            'classificação e por quê; não classificar por conta própria. O QTc sai em '
+            'milissegundos inteiros; não mostrar outro arredondamento.' + PASTE))
     def qtc_tool(dados: dict[str, Any]) -> CallToolResult:
         return answer(qtc.run, dados)
 
     @server.tool(
         name='info', title='Versão e integridade do servidor', annotations=READ_ONLY,
-        description='Versão do servidor e SHA-256 dos três scripts em uso. Não recebe dados.')
+        description='Versão do servidor e SHA-256 dos quatro scripts em uso. Não recebe dados.')
     def info_tool() -> dict[str, Any]:
         return {'server': SERVER_NAME, 'version': SERVER_VERSION, 'scripts_sha256': HASHES,
                 'stores_data': False}

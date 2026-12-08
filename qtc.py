@@ -34,6 +34,13 @@ Acrescentado na v0.8-rc4, sem mudar nenhuma fórmula:
 - "qtc_ms_display": os quatro valores em milissegundos inteiros, arredondados pelo
   programa a partir do valor não arredondado (metade para cima);
 - "report_pt": relato pronto, em português, para ser colado sem alteração.
+
+Retirado na v0.8-rc6, sem mudar nenhuma fórmula nem a classificação:
+- "qtc_ms" (os quatro valores com uma casa decimal) saiu da saída. Com ele, o mesmo
+  número aparecia em duas formas, por exemplo 465 no relato e 465,1 em um cartão, e
+  perto do limite as duas podiam parecer contraditórias. A saída traz só os inteiros,
+  que são os usados na classificação. A função formulas() devolve os valores não
+  arredondados para os testes.
 """
 from __future__ import annotations
 
@@ -42,7 +49,7 @@ import json
 import math
 import sys
 
-SCRIPT_VERSION = 'v0.8-rc5'
+SCRIPT_VERSION = 'v0.8-rc6'
 MODEL = 'QTc_Bazett_Fridericia_Framingham_Hodges'
 WARNING = ('O programa não mede o QT. A classificação, quando há, usa limites de referência '
            'de adultos e não é diagnóstico. QT medido em imagem sem grade visível não deve '
@@ -84,6 +91,16 @@ def _number(value, name, lo, hi, allow_none=False):
     return value
 
 
+def formulas(qt: float, rr: float, hr: float) -> dict:
+    """QTc não arredondado, em ms. QT em ms; RR em s; FC em bpm."""
+    return {
+        'bazett': qt / math.sqrt(rr),
+        'fridericia': qt / rr ** (1.0 / 3.0),
+        'framingham': qt + 154.0 * (1.0 - rr),
+        'hodges': qt + 1.75 * (hr - 60.0),
+    }
+
+
 def calculate(data: dict) -> dict:
     if not isinstance(data, dict):
         raise TypeError('Expected JSON object')
@@ -121,12 +138,7 @@ def calculate(data: dict) -> dict:
                      'interpretar com cautela (módulo 06).')
     notes.append('Em ritmo irregular, usar a média de vários ciclos.')
 
-    raw = {
-        'bazett': qt / math.sqrt(rr),
-        'fridericia': qt / rr ** (1.0 / 3.0),
-        'framingham': qt + 154.0 * (1.0 - rr),
-        'hodges': qt + 1.75 * (hr - 60.0),
-    }
+    raw = formulas(qt, rr, hr)
     display = {k: int(math.floor(v + 0.5)) for k, v in raw.items()}
     names = (('bazett', 'Bazett'), ('fridericia', 'Fridericia'),
              ('framingham', 'Framingham'), ('hodges', 'Hodges'))
@@ -196,7 +208,6 @@ def calculate(data: dict) -> dict:
         'inputs': {'qt_ms': qt, 'rr_ms': round(rr_ms, 1),
                    'heart_rate_bpm': round(hr, 1), 'qrs_ms': qrs,
                    'sex': sex, 'qt_source': qt_source},
-        'qtc_ms': {k: round(v, 1) for k, v in raw.items()},
         'qtc_ms_display': display,
         'classification': classification,
         'classification_detail': {

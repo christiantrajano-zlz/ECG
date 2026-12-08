@@ -72,7 +72,7 @@ import math
 import sys
 from decimal import ROUND_HALF_EVEN, Decimal
 
-SCRIPT_VERSION = 'v0.8-rc5'
+SCRIPT_VERSION = 'v0.8-rc6'
 MODEL = 'Sgarbossa_classic_and_Smith_modified_from_supplied_measurements'
 
 STANDARD_LEADS = ('I', 'II', 'III', 'aVR', 'aVL', 'aVF', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6')

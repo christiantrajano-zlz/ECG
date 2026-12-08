@@ -21,6 +21,10 @@ Regras desta implementação (ECG MI / MR v0.8):
 Acrescentado na v0.8-rc4, sem mudar nenhum ponto nem estrato:
 - "report_pt": relato pronto, em português, para ser colado sem alteração;
 - o aviso fixo passou para o português.
+
+Acrescentado na v0.8-rc6, sem mudar nenhum ponto nem estrato:
+- "killip_source" (opcional): "physician" (classe informada pelo médico) ou "program"
+  (classe devolvida por scripts/killip.py). Só muda a linha do Killip no relato.
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ import json
 import math
 import sys
 
-SCRIPT_VERSION = 'v0.8-rc5'
+SCRIPT_VERSION = 'v0.8-rc6'
 MODEL = 'classical_GRACE_8_variable_points_NOT_GRACE_2_0'
 
 FIELDS = (
@@ -38,6 +42,9 @@ FIELDS = (
     'cardiac_biomarkers_elevated',
 )
 NUMERIC = ('age_years', 'heart_rate_bpm', 'sbp_mmhg', 'creatinine_mg_dl')
+OPTIONAL = ('killip_source',)
+KILLIP_SOURCES = {'physician': 'informado pelo médico',
+                  'program': 'classificado pelo programa de Killip'}
 
 WARNING = ('Não infere OMI nem artéria culpada. Variável faltante não vale zero. '
            'Não atrasar o atendimento de emergência.')
@@ -135,7 +142,7 @@ def _boolean(b, pts: int, name: str) -> int:
 def calculate(data: dict) -> dict:
     if not isinstance(data, dict):
         raise TypeError('Expected JSON object')
-    unknown = set(data) - set(FIELDS)
+    unknown = set(data) - set(FIELDS) - set(OPTIONAL)
     if unknown:
         raise ValueError('Unexpected fields: ' + ','.join(sorted(unknown)))
     funcs = {
@@ -147,6 +154,12 @@ def calculate(data: dict) -> dict:
         'cardiac_biomarkers_elevated':
             lambda x: _boolean(x, 14, 'cardiac_biomarkers_elevated'),
     }
+    source = data.get('killip_source')
+    if source is not None:
+        if not isinstance(source, str) or source not in KILLIP_SOURCES:
+            raise ValueError('killip_source must be "physician", "program" or null')
+        if data.get('killip') is None:
+            raise ValueError('killip_source informed without killip')
     points = {}
     missing = []
     for key in FIELDS:
@@ -185,8 +198,10 @@ def calculate(data: dict) -> dict:
     for key in FIELDS:
         label, unit = LABELS[key]
         if key in points:
-            report.append('- ' + label + ': ' + _shown(key, data[key]) + unit + ' -> '
-                          + str(points[key]))
+            origin = (' (' + KILLIP_SOURCES[source] + ')'
+                      if key == 'killip' and source is not None else '')
+            report.append('- ' + label + ': ' + _shown(key, data[key]) + unit + origin
+                          + ' -> ' + str(points[key]))
         else:
             report.append('- ' + label + ': não informado')
     if total is None:
@@ -207,6 +222,7 @@ def calculate(data: dict) -> dict:
         'script_version': SCRIPT_VERSION,
         'status': 'INCOMPLETE' if missing else 'COMPLETE',
         'component_points': points,
+        'killip_source': source,
         'missing': missing,
         'documented_subtotal_lower_bound': lower,
         'total_score': total,

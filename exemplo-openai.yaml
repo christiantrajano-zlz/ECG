@@ -8,6 +8,6 @@ dependencies:
   tools:
     - type: "mcp"
       value: "ecg-mi-mr-calc"
-      description: "Contas do protocolo ECG MI / MR: GRACE clássico, Sgarbossa e QTc"
+      description: "Contas do protocolo ECG MI / MR: GRACE clássico, classe de Killip, Sgarbossa e QTc"
       transport: "streamable_http"
       url: "https://SEU-ENDERECO/mcp"

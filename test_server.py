@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import calc_server as srv  # noqa: E402  (confere a integridade ao importar)
 import grace_classic  # noqa: E402
+import killip  # noqa: E402
 import qtc  # noqa: E402
 import sgarbossa  # noqa: E402
 from mcp import Client  # noqa: E402
@@ -40,7 +41,23 @@ CASES = [
       'killip': 'I', 'cardiac_arrest_at_presentation': False, 'st_deviation': False,
       'cardiac_biomarkers_elevated': True}),
     ('grace_classic', grace_classic.run, {'age_years': 81, 'heart_rate_bpm': 120}),
+    ('grace_classic', grace_classic.run,
+     {'age_years': 77, 'heart_rate_bpm': 92, 'sbp_mmhg': 141, 'creatinine_mg_dl': 1.3,
+      'killip': 'II', 'killip_source': 'program', 'cardiac_arrest_at_presentation': False,
+      'st_deviation': True, 'cardiac_biomarkers_elevated': False}),
+    ('grace_classic', grace_classic.run, {'age_years': 70, 'killip_source': 'program'}),  # inválido
     ('grace_classic', grace_classic.run, {'age_years': True}),                 # inválido
+    ('killip', killip.run, {}),
+    ('killip', killip.run,
+     {'sbp_mmhg': 141, 'hypoperfusion': False, 'acute_pulmonary_edema': False,
+      'rales': 'up_to_half', 'jugular_distension': True}),
+    ('killip', killip.run,
+     {'sbp_mmhg': 76, 'hypoperfusion': True,
+      'hypoperfusion_signs': ['cold_clammy_skin', 'altered_mental_status']}),
+    ('killip', killip.run, {'sbp_mmhg': 133, 'rales': 'none'}),
+    ('killip', killip.run, {'sbp_mmhg': 108, 'shock_on_vasopressor': True}),
+    ('killip', killip.run, {'rales': 'bases'}),                                # inválido
+    ('killip', killip.run, {'hypoperfusion_signs': ['cyanosis']}),             # inválido
     ('grace_classic', grace_classic.run, {'creatinine_mg_dl': '1,2'}),         # inválido
     ('sgarbossa', sgarbossa.run,
      {'rhythm': 'lbbb', 'measurement_source': 'model_image', 'leads': [
@@ -68,7 +85,7 @@ CASES = [
 async def check(client, label):
     listed = await client.list_tools()
     names = sorted(t.name for t in listed.tools)
-    assert names == ['grace_classic', 'info', 'qtc', 'sgarbossa'], names
+    assert names == ['grace_classic', 'info', 'killip', 'qtc', 'sgarbossa'], names
     for tool in listed.tools:
         a = tool.annotations
         assert a.read_only_hint is True and a.destructive_hint is False, tool.name
@@ -79,15 +96,19 @@ async def check(client, label):
         assert result.structured_content == expected, (label, name, dados)
         text = result.content[0].text
         if code == 0:
-            assert text.startswith('\n'.join(expected['report_pt'])), (label, name)
-            assert text.rstrip().endswith('Colar o relato acima sem alteração.'), (label, name)
+            assert text == '\n'.join(expected['report_pt']) + '\n\n' + srv.ORIGIN_LINE, \
+                (label, name)
+            assert text.endswith('(servidor ' + srv.SERVER_NAME + ' ' + srv.SERVER_VERSION + ').')
+            assert 'Colar' not in srv.ORIGIN_LINE
         else:
             assert text.startswith('ENTRADA INVÁLIDA: nenhum resultado calculado.'), (label, name)
             assert 'report_pt' not in result.structured_content
     info = await client.call_tool('info', {})
     assert info.structured_content['scripts_sha256'] == srv.HASHES
     assert info.structured_content['version'] == srv.SERVER_VERSION
-    print(label + ': ' + str(len(CASES)) + ' casos iguais aos scripts; 4 ferramentas')
+    assert sorted(info.structured_content['scripts_sha256']) == [
+        'grace_classic.py', 'killip.py', 'qtc.py', 'sgarbossa.py']
+    print(label + ': ' + str(len(CASES)) + ' casos iguais aos scripts; 5 ferramentas')
 
 
 def free_port() -> int:
