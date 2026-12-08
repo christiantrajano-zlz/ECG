@@ -20,6 +20,9 @@ from fastapi import FastAPI
 import calc_server
 
 
+MCP_PATH = '/mcp'
+
+
 def _allowed_hosts() -> set[str]:
     raw = os.environ.get('ALLOWED_HOSTS', '')
     return {h.strip().lower() for h in raw.split(',') if h.strip()}
@@ -39,6 +42,15 @@ class PerRequestMCP:
                             'headers': [(b'content-type', b'text/plain; charset=utf-8')]})
                 await send({'type': 'http.response.body', 'body': b'Invalid Host header'})
                 return
+        # GET em /mcp abriria um canal de eventos que fica aberto sem nada a enviar: em
+        # plataforma sem processo vivo, isso prende a função até o tempo limite. O
+        # protocolo MCP permite responder 405 quando o servidor não oferece esse canal.
+        if scope.get('method') == 'GET' and scope.get('path', '').rstrip('/') == MCP_PATH:
+            await send({'type': 'http.response.start', 'status': 405,
+                        'headers': [(b'allow', b'POST'),
+                                    (b'content-type', b'text/plain; charset=utf-8')]})
+            await send({'type': 'http.response.body', 'body': b'Method Not Allowed: use POST'})
+            return
         inner = calc_server.build_app()
         async with inner.router.lifespan_context(inner):
             await inner(scope, receive, send)

@@ -10,7 +10,8 @@ Rodadas:
    de partida que algumas plataformas não enviam);
 4. chamando `app` direto, cada requisição em um laço de eventos novo (como em funções
    que são congeladas e reaproveitadas);
-5. regra do cabeçalho Host com ALLOWED_HOSTS.
+5. regra do cabeçalho Host com ALLOWED_HOSTS;
+6. GET em /mcp na entrada de hospedagem: resposta 405 imediata, sem canal aberto.
 """
 from __future__ import annotations
 
@@ -176,6 +177,31 @@ def host_rule():
     print('cabeçalho Host: aceito na lista (200), recusado fora dela (421)')
 
 
+def get_rule():
+    command = [sys.executable, '-m', 'uvicorn', 'app:app', '--host', '127.0.0.1',
+               '--port', '{port}', '--lifespan', 'off', '--log-level', 'warning']
+    with Running(command) as running:
+        results = []
+        for path in ('/mcp', '/mcp/'):
+            req = urllib.request.Request(running.base + path,
+                                         headers={'Accept': 'text/event-stream'})
+            started = time.monotonic()
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    status, allow = r.status, r.headers.get('Allow')
+            except urllib.error.HTTPError as e:
+                status, allow = e.code, e.headers.get('Allow')
+            results.append((path, status, allow, time.monotonic() - started))
+        after, body = post(running.base, CALL)
+        with urllib.request.urlopen(running.base + '/health', timeout=5) as r:
+            health = r.status
+    for path, status, allow, elapsed in results:
+        assert status == 405 and allow == 'POST' and elapsed < 2, (path, status, allow, elapsed)
+    assert after == 200 and 'structuredContent' in json.loads(body)['result'], (after, body[:200])
+    assert health == 200, health
+    print('GET em /mcp: 405 imediato; POST e /health seguem respondendo (200)')
+
+
 async def asgi_call(app, payload):
     """Uma requisição POST /mcp entregue direto à aplicação ASGI."""
     body = json.dumps(payload).encode()
@@ -238,4 +264,5 @@ if __name__ == '__main__':
                           'HTTP, entrada de hospedagem sem eventos de partida'))
     fresh_loop_per_request()
     host_rule()
+    get_rule()
     print('OK')
